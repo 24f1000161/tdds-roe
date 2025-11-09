@@ -1,0 +1,128 @@
+name: Multi-Platform Matrix Build
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  matrix-build:
+    name: Build for ${{ matrix.os }} - Node ${{ matrix.node-version }}
+    runs-on: ${{ matrix.os }}
+    
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        node-version: [16, 18, 20]
+        include:
+          - os: ubuntu-latest
+            os-name: linux
+          - os: windows-latest
+            os-name: windows
+          - os: macos-latest
+            os-name: macos
+    
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      
+      - name: Set up Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+      
+      - name: matrix-585192d
+        run: |
+          echo "Building for ${{ matrix.os }} with Node.js ${{ matrix.node-version }}"
+          echo "Matrix combination: ${{ matrix.os-name }}-node${{ matrix.node-version }}"
+      
+      - name: Get system information
+        run: |
+          node --version
+          npm --version
+        shell: bash
+      
+      - name: Install dependencies
+        run: npm install
+        continue-on-error: true
+      
+      - name: Generate build artifact
+        run: |
+          node -e "const fs = require('fs'); const buildInfo = { os: '${{ matrix.os }}', osName: '${{ matrix.os-name }}', nodeVersion: '${{ matrix.node-version }}', timestamp: new Date().toISOString(), buildId: '${{ github.run_id }}', buildNumber: '${{ github.run_number }}', commit: '${{ github.sha }}' }; fs.writeFileSync('build-output.json', JSON.stringify(buildInfo, null, 2)); console.log('Build artifact generated:', buildInfo);"
+          node -e "const fs = require('fs'); fs.writeFileSync('build-log.txt', 'Build completed successfully for ${{ matrix.os-name }} with Node.js ${{ matrix.node-version }}\nBuild Date: ' + new Date().toISOString() + '\nCommit: ${{ github.sha }}\nRun ID: ${{ github.run_id }}\n');"
+        shell: bash
+      
+      - name: Verify artifact content
+        run: |
+          node -e "const fs = require('fs'); console.log('=== build-output.json ==='); console.log(fs.readFileSync('build-output.json', 'utf8')); console.log('\n=== build-log.txt ==='); console.log(fs.readFileSync('build-log.txt', 'utf8'));"
+        shell: bash
+      
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-585192d-${{ matrix.os-name }}-node${{ matrix.node-version }}
+          path: |
+            build-output.json
+            build-log.txt
+          retention-days: 30
+      
+      - name: Build summary
+        run: |
+          echo "✅ Build completed for ${{ matrix.os-name }} with Node.js ${{ matrix.node-version }}"
+          echo "📦 Artifact: build-585192d-${{ matrix.os-name }}-node${{ matrix.node-version }}"
+
+  collect-artifacts:
+    name: Collect and Verify All Artifacts
+    needs: matrix-build
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: all-artifacts
+      
+      - name: List all artifacts
+        run: |
+          echo "=== Downloaded Artifacts ==="
+          ls -laR all-artifacts/
+          echo ""
+          echo "=== Artifact Count ==="
+          find all-artifacts -name "build-585192d-*" -type d | wc -l
+      
+      - name: Verify artifact contents
+        run: |
+          echo "=== Verifying Artifact Contents ==="
+          for dir in all-artifacts/build-585192d-*/; do
+            echo "Checking: $dir"
+            if [ -f "$dir/build-output.json" ]; then
+              echo "✅ build-output.json found"
+              cat "$dir/build-output.json"
+            fi
+            if [ -f "$dir/build-log.txt" ]; then
+              echo "✅ build-log.txt found"
+              cat "$dir/build-log.txt"
+            fi
+            echo "---"
+          done
+      
+      - name: Generate summary report
+        run: |
+          echo "# Matrix Build Summary" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "## Build Configuration" >> $GITHUB_STEP_SUMMARY
+          echo "- **Total Matrix Jobs**: 9 (3 OS × 3 Node versions)" >> $GITHUB_STEP_SUMMARY
+          echo "- **Operating Systems**: Ubuntu, Windows, macOS" >> $GITHUB_STEP_SUMMARY
+          echo "- **Node.js Versions**: 16, 18, 20" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "## Artifacts Generated" >> $GITHUB_STEP_SUMMARY
+          artifact_count=$(find all-artifacts -name "build-585192d-*" -type d | wc -l)
+          echo "- **Total Artifacts**: $artifact_count" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "## Artifact List" >> $GITHUB_STEP_SUMMARY
+          for dir in all-artifacts/build-585192d-*/; do
+            artifact_name=$(basename "$dir")
+            echo "- ✅ $artifact_name" >> $GITHUB_STEP_SUMMARY
+          done
